@@ -8,7 +8,7 @@
 [![engines](https://img.shields.io/badge/engines-Playwright%20%7C%20Selenium%20%7C%20pyppeteer%20%7C%20CDP-informational)](#engines)
 [![runs without an account](https://img.shields.io/badge/runs%20without-an%20account-brightgreen)](#do-you-need-any-of-the-paid-products)
 
-**Catawiki scraper** — an open-source (MIT) Python tool that reads catawiki.com category listings, search results, whole auctions and single lot pages and writes auction lots — current or final bid, bid count, reserve status, estimate and seller — to JSON or CSV. Measured on 2026-09-10 against `/en/c/333-watches`, the site refused every headless browser whatever the exit address and served a headful one, so the scraper runs headful by default. Use it to build a dataset of lot prices and reserves, or compare two runs with `diff_runs.py`.
+**Catawiki scraper** — an open-source (MIT) Python tool that reads catawiki.com category listings, search results, whole auctions and single lot pages and writes auction lots — current or final bid, bid count, reserve status, estimate and seller — to JSON or CSV. It needs no key or proxy, but it does need a browser with a window: on 2026-09-10 and again on 2026-12-28 the site refused a headless browser on `/en/c/333-watches` and served a headful one, so the scraper runs headful by default. Use it to build a dataset of lot prices and reserves, or compare two runs with `diff_runs.py`.
 
 Scrapes [Catawiki](https://www.catawiki.com) auction lots — category listings,
 search results, whole auctions and single lot pages — to JSON or CSV, with
@@ -19,6 +19,154 @@ Everything below that states a number states when it was measured and on what.
 Anything not measured is not claimed.
 
 ---
+
+## Example output
+
+One lot from `sample_output.json`, read from a category listing:
+
+```json
+{
+  "source": "catawiki.com",
+  "scraped_at": "2026-11-10T09:35:36.852810+00:00",
+  "url": "https://www.catawiki.com/en/l/108247673-tecnotempo-automatic-reborn-no-reserve-price-tt-re-ggr-men-2025",
+  "sku": "108247673",
+  "title": "Tecnotempo - Automatic - \"Reborn\" - - No reserve price - TT.RE.GGR - Men - 2025+",
+  "brand": null,
+  "price": 97.0,
+  "currency": "EUR",
+  "original_price": null,
+  "discount_pct": null,
+  "rating": null,
+  "review_count": null,
+  "in_stock": null,
+  "image_url": "https://assets.catawiki.nl/assets/2026/11/3/8/2/e/82ecb298-f88b-40c0-8079-267adb8372ff.jpg",
+  "category": "333-watches",
+  "price_source": "next_data+dom",
+  "page": 1,
+  "position": 1,
+  "bid_kind": "current",
+  "bid_status_text": "Current bid",
+  "bid_count": null,
+  "bid_count_is_floor": null,
+  "next_min_bid": null,
+  "time_left_text": "8 hours left",
+  "bidding_start_at": "2026-11-03T15:00:00+00:00",
+  "bidding_end_at": null,
+  "reserve_price_set": false,
+  "reserve_price_met": null,
+  "sold": null,
+  "buy_now": 700.0,
+  "has_free_shipping": null,
+  "favorite_count": 41,
+  "subtitle": "Automatic - Steel",
+  "estimate_min": null,
+  "estimate_max": null,
+  "auction_id": "1297161",
+  "auction_title": null,
+  "auction_close_at": null,
+  "auction_status": null,
+  "seller_id": null,
+  "seller_country": null,
+  "seller_score": null,
+  "seller_feedback_count": null,
+  "listing_kind": "category"
+}
+```
+
+Full sample: [sample_output.json](sample_output.json) · 5 rows, 44 columns, collected 2026-11-10 (3 from `--mode listing`, 2 from `--mode lot`). A listing row leaves the estimate, the seller and the closing time null; `--mode lot` fills what the lot's own page publishes.
+
+## Requirements and access
+
+| | |
+|---|---|
+| Runtime | Python 3.9 or newer (CI runs the oldest and newest supported versions); Playwright with its Chromium (primary); Selenium or pyppeteer as alternatives — one engine per virtualenv |
+| Coverage | Category listings, search results, whole auctions, single lots and the auctions index, in 18 locales; prices in EUR. See [Coverage and limitations](#coverage-and-limitations) |
+| Required for the documented scenario | A browser **with a window**: a desktop session, or `xvfb-run` on a server. No key, no proxy, no account, no `.env` |
+| Access, last measured | 2026-12-28, one Hetzner datacentre server, `/en/c/333-watches`, no proxy: headful Chromium served (24 of 24 lots), headless Chromium refused (403), `curl` refused (403) |
+| Optional: 2Captcha Scraping Browser API | `--cdp-endpoint`: a remote browser where no display is available, with a chosen exit country (Playwright and pyppeteer; Selenium cannot authenticate one). Last verified 2026-09 |
+| Optional: a proxy | `--proxy` / `--proxy-file`: volume from many addresses. It did not get a headless browser in (2026-09-10) |
+| Optional: fingerprint | `--fingerprint`: a consistent device identity (Playwright and Selenium) |
+| Captcha solving | Nothing to solve in testing: no captcha was rendered across 19 captures |
+
+## Quick start
+
+```bash
+git clone https://github.com/2scraper/catawiki-scraper
+cd catawiki-scraper
+python3 -m venv .venv
+./.venv/bin/pip install -r requirements.txt -r requirements-playwright.txt
+./.venv/bin/playwright install chromium
+
+./.venv/bin/python playwright_scraper.py \
+    --url 'https://www.catawiki.com/en/c/333-watches' \
+    --pages 1 --format both --out watches
+```
+
+A browser window opens while it runs. On a server without a display, put
+`xvfb-run -a` in front of the last command. No key, no proxy, no account, no
+`.env`.
+
+It writes three files to the current directory:
+
+* `watches.json` and `watches.csv` — one row per lot, 24 lots per page;
+* `watches.meta.json` — `status`, `stop_reason` and the pages read.
+
+If the run does not end with exit 0:
+
+* **exit 3, blocked** — the site refused the browser. Check first that the
+  run is not headless; a proxy does not fix that.
+* **exit 4, zero lots** — the site answered and there was nothing: a search
+  with no matches, or a lot that has been withdrawn.
+* **exit 5 or 6, not obtained or partial** — 5: the pages were never
+  obtained (a timeout, a dead proxy); 6: some lots were kept, but a page is
+  missing or the listing ended early.
+
+The full contract is under [Exit codes](#exit-codes). Setup, `.env` and exit
+codes for the whole family:
+[How to run the 2scraper scrapers](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers).
+
+## Coverage and limitations
+
+- **A headless browser is refused** (measured 2026-09-10, 2026-11-05 and
+  2026-12-28), so a server needs `xvfb-run` or a remote browser.
+- **A listing stops at 100 pages**, 2,400 lots: that is the site's own cap.
+  Narrow a larger category with the site's filters, or read whole auctions.
+- **Listings give no closing time**, only a relative timer. Auction and lot
+  pages give absolute times.
+- **A null `price` is normal** on a lot whose reserve has not been met.
+- **`price` is a bid, not a sale**: read `bid_kind` and `sold` with it.
+- **`bid_count` is a floor**: the site returns the last ten bids at most.
+- **`rating` and `review_count` are always null**; a seller's score comes from
+  `--mode lot`.
+- **No login and no bidding**: only what a visitor without an account sees.
+
+Details: [What comes out](#what-comes-out),
+[Pagination](#pagination-stops-at-100-pages-and-that-is-the-sites-limit) and
+[Traps that look like bugs](#traps-that-look-like-bugs).
+
+## Examples
+
+- [How to scrape Catawiki](https://2captcha.com/h/how-to-scrape-catawiki) — the step-by-step guide.
+- [Catawiki scraper on 2scraper.com](https://2scraper.com/scrapers/catawiki-scraper/) — what it collects, requirements and related scrapers on one page.
+- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+
+Commands for searches, whole auctions, single lots and the auctions index are
+under [More commands](#more-commands).
+
+## Verification
+
+| Date, commit | Check | Conditions | Result |
+|---|---|---|---|
+| 2026-12-28, `910fd23` | Quick start install | a fresh virtualenv, Python 3.13, `requirements.txt` + `requirements-playwright.txt` (Playwright 1.66.1) | installs; every flag in the Quick start command is in `--help` |
+| 2026-12-28, `910fd23` | Quick start, under `xvfb-run -a` | headful Playwright, no key, proxy, account or `.env`, one Hetzner datacentre server | **24 lots, 24 priced in EUR**, `status: complete`, exit 0; the same 44 columns in the same order as `sample_output.json` |
+| 2026-12-28, `910fd23` | `--mode lot`, one lot from that run | the same | 1 row, exit 0, with brand, closing time and seller country |
+| 2026-12-28, `910fd23` | The Quick start listing with `--headless` | the same server | refused: 403, exit 3, nothing written. `curl` got 403 too |
+| 2026-12-28, `910fd23` | Offline suite | `smoke_test.py` and `.github/ci_checks.py --all`, Playwright installed | passed |
+| 2026-11-05 | Every route, headful | a Hetzner server, no key, no proxy | listing, auctions index, one auction and one lot all served |
+| 2026-10-19 to 2026-12-21 | [Canary](https://github.com/2scraper/catawiki-scraper/actions/workflows/canary.yml), weekly | a GitHub runner, headful under `xvfb-run`, three pages, no secret | green on all 10 scheduled runs; the last: 72 lots, all priced, `complete` |
+
+Selenium, pyppeteer and the Scraping Browser API were not re-run on
+2026-12-28.
 
 ## The one thing to know first
 
@@ -44,12 +192,10 @@ same address with a headful browser is served. So:
 * **`--headful` is the default here.** A `--headless` default would be a scraper whose default cannot
   fetch the site.
 * `--headless` is still accepted, because `--cdp-endpoint` ignores it and
-  because a change on the site would make it work again. It will report
-  exit 3 today.
+  because a change on the site would make it work again. It reported exit 3
+  when last checked, on 2026-12-28.
 * A red run is much more likely to mean "headless" than "bad IP". The block
   message says so rather than sending you to buy a proxy.
-
----
 
 ## Install
 
@@ -72,9 +218,7 @@ pip install -r requirements.txt -r requirements-puppeteer.txt
 
 Python 3.9 through 3.13; both ends are tested in CI.
 
----
-
-## Usage
+## More commands
 
 ```bash
 # A category listing, three pages, JSON and CSV
@@ -109,8 +253,6 @@ auction's own `closeAt` and status. A category or search listing carries 24
 lots per page and states **no absolute time anywhere**, only a relative timer
 ("3 days left"), which means nothing in a dataset read tomorrow. If you are
 monitoring prices, walk the auctions index and then the auctions.
-
----
 
 ## What comes out
 
@@ -188,13 +330,11 @@ The auction's own page is the authority, and it carries its lots too.
 `0` ok · `1` crash · `2` bad usage · `3` blocked · `4` zero lots · `5` the
 pages were never obtained (a navigation timeout, a dead or unauthenticated
 proxy, a refused Scraping Browser connection, a Scraper API error) and
-nothing was gathered · `6` partial. Every run writes `<out>.meta.json` beside its output
+nothing was gathered · `6` partial. Every run that saves rows writes `<out>.meta.json` beside its output
 with `status`, `stop_reason` and **which** pages failed by number. A failed
 run writes no sidecar and leaves the previous good output in place — a run
 that finds nothing does not overwrite last night's data unless you pass
 `--allow-empty`.
-
----
 
 ## Locales
 
@@ -215,8 +355,6 @@ Three things about them that look like bugs and are not:
 
 `total` differs slightly by locale (11,681 on en/nl/de/pl against 11,675 on
 ja/zh-Hant, 2026-09-10), which is the site's own filtering, not a parse error.
-
----
 
 ## Pagination stops at 100 pages, and that is the site's limit
 
@@ -256,8 +394,6 @@ writes a sidecar with `status: complete` and `products: 0`. The site's own "Page
 Not Found" for a withdrawn lot is read the same way: an answer about the
 address, exit 4, not a block.
 
----
-
 ## Engines
 
 Playwright is primary. All four back ends produce the same rows, the same
@@ -289,8 +425,6 @@ identical columns (2026-09-11).
 * Credentials never reach a command line or a log in any engine — including
   exception messages, which are logs. They are passed through the driver's own
   fields.
-
----
 
 ## Do you need any of the paid products?
 
@@ -331,13 +465,13 @@ actually buy on this site:
   do **not** get a headless browser in.
 * **Captcha solving** (`--solve-captcha`, default `when-blocked`) — nothing
   to solve here today. Across 19 captures and 6 locales this site rendered no
-  reCAPTCHA, hCaptcha, Turnstile or PerimeterX challenge to an anonymous
-  visitor, and ships no captcha mount point or site key in its pages either.
+  captcha to an anonymous visitor, and ships no captcha mount point in its
+  pages either.
   The detectors are kept for the shapes a challenge would take, so an
   appearance is recognised rather than reported as an empty page. Its
-  Content-Security-Policy does allow PerimeterX hosts, but nothing from them
-  appears on any page measured — a CSP is a statement of policy, not of
-  presence.
+  Content-Security-Policy does allow a bot-protection vendor's hosts, but
+  nothing from them appears on any page measured — a CSP is a statement of
+  policy, not of presence.
 * **Fingerprints** (`--fingerprint`) — a consistent device identity. Pass
   **one** OS-family tag to `--fp-tags` (`Windows`, `Microsoft Windows` or
   `Android`); the API rejects a list, and `Chrome`, `Desktop` and `Mobile`
@@ -365,8 +499,6 @@ addresses, working in Playwright, Selenium and pyppeteer alike — and active
 immediately, where the `protocol=http` connections generated the same way
 never answered.
 
----
-
 ## Measured on this site
 
 | | Value | When |
@@ -392,8 +524,6 @@ hydration: the server sends 24 card shells with 24 **empty** price nodes, so
 readiness here waits for a price node with something in it rather than for a
 card count, which would be satisfied instantly while every price is blank.
 
----
-
 ## Traps that look like bugs
 
 * A **null price** is a reserve lot, not a parse failure (see above).
@@ -415,8 +545,6 @@ card count, which would be satisfied instantly while every price is blank.
   placeholder. It is treated as no price; a truthiness check on the node
   would report 100% coverage and write an invisible character into every row.
 
----
-
 ## Diffing two runs
 
 ```bash
@@ -432,8 +560,6 @@ different listings (a category against a search, say): each sidecar records the
 On an auction site, expect most differences between two runs to be auctions
 running rather than data changing: a lot's `bid_kind` moving `current` →
 `final` is a lifecycle transition, not a price change.
-
----
 
 ## Testing
 
@@ -459,7 +585,7 @@ checked by hand on 2026-11-10 (the image starts its own virtual display with
 **What the canary badge here means.** The workflow is a real three-page run
 against a real category URL, with a floor on the rows, the reserve invariant,
 page+position uniqueness and a dozen other assertions — and it runs **weekly (Mondays),
-from a stock GitHub runner, with no secret**. Akamai refuses a headless browser
+from a stock GitHub runner, with no secret**. The site refuses a headless browser
 here, so the canary runs a real headful Chromium inside a virtual display
 (`xvfb-run`). Its first run that way, on 2026-09-23, fetched 72 lots over 3
 pages, 72 of them priced, `status=complete`. So a green badge means the site
@@ -478,11 +604,64 @@ Use a `pid` reserved for CI: a Scraping Browser profile allows one live
 connection, so a canary sharing a pid with a person's run gets
 `profile_locked` and reports a failure that has nothing to do with the site.
 
----
+## FAQ
 
-## Guides
+### Does Catawiki have a public API?
 
-- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+This repository does not use one. Catawiki renders its lots into the page's
+own `__NEXT_DATA__` payload, and the scraper reads that payload, plus the
+rendered card for the amount on a listing. See
+[Measured on this site](#measured-on-this-site).
+
+### Is there a Catawiki scraper API?
+
+No hosted API: this is a command-line tool you run yourself, and one command
+writes the rows to JSON or CSV with a `.meta.json` file beside them that
+records whether the run completed. To run it on a schedule, put the
+[Quick start](#quick-start) command in cron or a CI job.
+
+### Do I need a key or a proxy?
+
+No. A headful browser got 24 of 24 lots from a Hetzner server with neither on
+2026-12-28, and the weekly canary does the same from a GitHub runner. What
+you need is a browser with a window, not another address.
+
+### Is it legal to scrape catawiki.com?
+
+This is not legal advice. Scraping public pages is permitted in many
+jurisdictions, but Catawiki's terms of service, copyright in photos and
+descriptions, and data-protection law differ between countries. The tool reads
+public pages, does not log in and does not bid. Lot pages carry details about
+sellers: do not collect personal data without a legal basis, and keep the
+request rate low.
+
+### Why does Catawiki block headless browsers or datacenter IPs?
+
+It refused the client, not the address. On 2026-12-28 one datacentre server
+got 403 with headless Chromium and with `curl`, and the full listing with a
+headful Chromium. On 2026-09-10 a residential exit made no difference to a
+headless browser. See
+[The one thing to know first](#the-one-thing-to-know-first).
+
+### How do I run the Catawiki scraper on a server?
+
+Put `xvfb-run -a` in front of the [Quick start](#quick-start) command: it
+gives the browser a virtual display. The Docker image starts its own. Branch
+on the exit code and on `status` in the `.meta.json`.
+
+### What fields does the scraper return?
+
+44 columns for lots: `sku` (the lot id), `title`, `price`, `currency`,
+`bid_kind`, `bid_count`, `reserve_price_set`, `reserve_price_met`, `sold`,
+`buy_now`, `estimate_min`, `estimate_max`, `auction_id`, `seller_country`,
+`favorite_count` and more. `--mode auctions` writes a shorter row per
+auction. See [What comes out](#what-comes-out).
+
+### How often does it break when catawiki.com changes?
+
+A weekly canary reads three pages of one category from a GitHub runner with
+no secret; it was green on all 10 scheduled runs from 2026-10-19 to
+2026-12-21. It does not cover lot pages or auctions.
 
 ## Related scrapers
 
